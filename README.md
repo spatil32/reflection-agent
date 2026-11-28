@@ -11,9 +11,11 @@ The application uses a cyclic `StateGraph` (`MessagesState`) with two nodes:
 3. **`should_continue`**: Checks the message history length after each generation pass. Once the conversation exceeds 6 messages (3 generation-reflection cycles), the graph terminates at `END`.
 
 ```mermaid
+"
 flowchart TD
     START([START]) --> generate
-    generate --> should_continue{len(messages) > 6?}
+    generate --> should_continue{"len(messages) > 6?"}
     should_continue -- Yes --> END([END])
     should_continue -- No --> reflect
     reflect --> generate
+"
