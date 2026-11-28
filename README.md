@@ -1,19 +1,21 @@
-# LangGraph Tweet Generator & Reflection Agent
+# Tweet Generator & Reflection Agent (LangGraph + Ollama)
 
-A self-improving Twitter/X post generator built with **LangGraph**, **LangChain**, and **Ollama**. The application uses a cyclic reflection pattern where a generator agent drafts a tweet and a critic agent iteratively evaluates and refines it until a turn limit is reached.
+A local AI reflection agent built with **LangGraph**, **LangChain**, and **Ollama** (`qwen2.5:7b`). The workflow iteratively drafts a tech tweet, critiques it from the perspective of a viral X/Twitter influencer, and revises the post across multiple feedback loops.
 
 ## Architecture
 
-The workflow operates as a stateful directed graph (`StateGraph`) with two primary nodes:
+The application uses a cyclic `StateGraph` (`MessagesState`) with two nodes:
 
-1. **Generate (`generate`)**: Acts as a tech Twitter influencer assistant (`qwen2.5:7b`) that drafts or revises a tweet based on the conversation history and any received critique.
-2. **Reflect (`reflect`)**: Acts as a viral Twitter influencer that evaluates the generated tweet on length, virality, and style, returning actionable feedback as a `HumanMessage` to guide the next revision.
+1. **`generate` (`generation_node`)**: Drafts an initial tweet from the user's prompt or revises the previous draft based on critique.
+2. **`reflect` (`reflection_node`)**: Evaluates the latest draft and provides actionable feedback on length, hook strength, virality, and style, returning the critique as a `HumanMessage` so the generator treats it as user revision feedback.
+3. **`should_continue`**: Checks the message history length after each generation pass. Once the conversation exceeds 6 messages (3 generation-reflection cycles), the graph terminates at `END`.
 
 ```mermaid
-graph TD
-    __start__([Start]) --> generate
-    generate -->|len(messages) <= 6| reflect
-    generate -->|len(messages) > 6| __end__([End])
+flowchart TD
+    START([START]) --> generate
+    generate --> should_continue{"len(messages) > 6?"}
+    should_continue -- Yes --> END([END])
+    should_continue -- No --> reflect
     reflect --> generate
 ```
 
@@ -21,59 +23,58 @@ graph TD
 
 ```text
 .
-├── chains.py       # Prompt templates, Ollama LLM setup, and LCEL chains
-├── main.py         # LangGraph state machine definition, routing logic, and entrypoint
-├── .env            # Optional environment variables (e.g., LangSmith tracing)
-└── README.md       # Project documentation
+├── chains.py      # Prompt templates and Ollama LCEL chains (generate_chain, reflect_chain)
+├── main.py        # LangGraph StateGraph definition, routing logic, and execution entrypoint
+├── .env           # Optional environment variables (e.g., LangSmith tracing)
+└── README.md
 ```
 
 ## Prerequisites
 
-* **Python**: 3.10 or higher
-* **Ollama**: Installed and running locally ([Download Ollama](https://ollama.com/))
-* **Qwen 2.5 (7B) Model**: Pulled locally via Ollama
-
-```bash
-ollama pull qwen2.5:7b
-```
+* **Python 3.10+**
+* **Ollama** installed and running locally ([ollama.com](https://ollama.com))
+* The `qwen2.5:7b` model pulled locally:
+  ```bash
+  ollama pull qwen2.5:7b
+  ```
 
 ## Installation
 
-1. **Clone the repository** (or navigate to your project directory):
-   ```bash
-   cd your-project-directory
-   ```
-
-2. **Create and activate a virtual environment**:
+1. Create and activate a virtual environment:
    ```bash
    python -m venv .venv
-   source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+   source .venv/bin/activate
    ```
 
-3. **Install dependencies**:
+2. Install dependencies:
    ```bash
-   pip install langchain-core langchain-ollama langgraph python-dotenv
+   pip install langgraph langchain-core langchain-ollama python-dotenv
    ```
 
-4. **Configure environment variables** (optional, for LangSmith observability):
-   Create a `.env` file in the root directory:
+3. *(Optional)* Create a `.env` file if you want to enable LangSmith tracing:
    ```env
    LANGCHAIN_TRACING_V2=true
-   LANGCHAIN_API_KEY=your_api_key_here
-   LANGCHAIN_PROJECT=langgraph-tweet-reflection
+   LANGCHAIN_API_KEY=your_langsmith_api_key
+   LANGCHAIN_PROJECT=tweet-reflection-agent
    ```
 
 ## Usage
 
-1. Ensure the Ollama service is running in the background (`ollama serve`).
-2. Run the main script:
-   ```bash
-   python main.py
-   ```
+Run the graph entrypoint:
 
-The script prints the Mermaid diagram representation of the compiled graph, invokes the reflection loop with an initial prompt, and outputs each generation and critique turn in sequence.
+```bash
+python main.py
+```
+
+### Example Execution Flow
+
+1. **Input**: `"Write a short tweet about AI agents."`
+2. **`generate`**: Produces initial tweet draft (`AIMessage`).
+3. **`reflect`**: Critiques hook, clarity, and engagement potential (`HumanMessage`).
+4. **`generate`**: Rewrites the tweet incorporating the critique (`AIMessage`).
+5. Repeats until `len(state["messages"]) > 6`, then prints the full progression of drafts and critiques.
 
 ## Customization
 
-* **Change the LLM**: Update `model="qwen2.5:7b"` in `chains.py` to any local model supported by Ollama (e.g., `llama3.2`, `mistral`, `gemma2`).
-* **Adjust Reflection Iterations**: Modify the message threshold in `should_continue` inside `main.py` (`if len(messages) > 6:`) to increase or decrease the number of revision cycles.
+* **Change the LLM**: Update `ChatOllama(model="qwen2.5:7b")` in `chains.py` to any local Ollama model (e.g., `llama3.2:latest`).
+* **Adjust Iteration Count**: Modify the message threshold `if len(messages) > 6:` in `should_continue` (`main.py`) to run fewer or more reflection cycles.
